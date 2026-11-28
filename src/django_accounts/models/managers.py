@@ -12,50 +12,60 @@ if TYPE_CHECKING:
     from django_accounts.models.wishlist import Wishlist
 
 
+# The answer to a wishlist of another customer (the GET wishlist/ message).
+NOT_OWNER_MESSAGE = "Authorize to view customer wishlist"
+
+
+def _check_owner(record: "Wishlist", customer) -> None:
+    """A guest wishlist (no customer) serves whoever holds its uid; a customer's wishlist only that customer."""
+    if record.customer_id is not None and (customer is None or record.customer_id != customer.pk):
+        raise BadRequest(message=NOT_OWNER_MESSAGE)
+
+
 class WishlistManager(models.Manager):
     def get_record(
         self, request, customer=None, wishlist_uid=None, channel=None, create_if_no_exists=False
     ) -> Optional["Wishlist"]:
-
-        # Jeżeli nie jest podane wishlist_uid i customer utwórz wishliste
+        # No uid and no customer: a new guest wishlist
         if not wishlist_uid and not customer:
             if create_if_no_exists:
-                record = self.create(customer=customer, channel=channel)
-                return record
-            else:
-                raise BadRequest(message="You need to specify wishlist_uid or authorize")
+                return self.create(customer=customer, channel=channel)
+            raise BadRequest(message="You need to specify wishlist_uid or authorize")
 
-        # Jeżeli jest customer to sprawdza czy jest uid i jak ten uid nie ma customera to mu go przypisuje,
-        if customer:
-            record = self.filter(customer=customer, channel=channel).first()
+        if wishlist_uid:
+            return self._usable_by_uid(wishlist_uid, customer)
 
-            if wishlist_uid:
-                try:
-                    record, created = self.get_or_create(uid=wishlist_uid)
-                except ValidationError:
-                    raise BadRequest(message="Incorrect UUID")
-                if record.customer is None:
-                    record = record.add_customer(customer)
-            elif create_if_no_exists and not record:
-                try:
-                    record = self.create(customer=customer, channel=channel)
-                except:
-                    raise BadRequest(message="This customer have already wishlist, no this UID")
-
-        # Jeżeli nie ma customera, szuka wishliste o danym uid lub tworzy o tym uid
-        else:
+        record = self.filter(customer=customer, channel=channel).first()
+        if create_if_no_exists and not record:
             try:
-                record, created = self.get_or_create(uid=wishlist_uid)
-            except ValidationError:
-                raise BadRequest(message="Incorrect UUID")
+                record = self.create(customer=customer, channel=channel)
+            except:
+                raise BadRequest(message="This customer have already wishlist, no this UID")
+        return record
+
+    def _by_uid(self, wishlist_uid) -> "Wishlist":
+        """The wishlist of the uid, created when new."""
+        try:
+            record, created = self.get_or_create(uid=wishlist_uid)
+        except ValidationError:
+            raise BadRequest(message="Incorrect UUID")
+        return record
+
+    def _usable_by_uid(self, wishlist_uid, customer) -> "Wishlist":
+        """The caller's wishlist of the uid; a guest wishlist used by a customer becomes theirs."""
+        record = self._by_uid(wishlist_uid)
+        _check_owner(record, customer)
+        if customer and record.customer_id is None:
+            record = record.add_customer(customer)
         return record
 
     def guest_wishlist_to_customer(self, request, params):
         customer = request.user.customer if (request.user is not None and request.user.is_customer) else None
         if not customer or not params.uid:
             raise BadRequest(message="You need to provide guest wishlist uid and authorize")
+        record_quest = self._by_uid(params.uid)
+        _check_owner(record_quest, customer)
         record_logged, created = self.get_or_create(customer=customer, channel=request.channel)
-        record_quest, created = self.get_or_create(uid=params.uid)
         if record_quest.uid != record_logged.uid:
             record_logged.product.add(*record_quest.product.all())
             record_quest.delete()

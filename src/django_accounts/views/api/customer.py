@@ -191,9 +191,6 @@ def account_create(request, *args, **kwargs):
         password = None if data.get("password") is None else data.get("password")
         phone = None if data.get("phone") is None else data.get("phone")
         area_code = None if data.get("area_code") is None else data.get("area_code")
-        created_at = None if data.get("created_at") is None else data.get("created_at")
-        updated_at = None if data.get("updated_at") is None else data.get("updated_at")
-        is_active = False if data.get("is_active") is None else data.get("is_active")
         language = None if data.get("language") is None else data.get("language")
 
         if email is None:
@@ -245,7 +242,7 @@ def account_create(request, *args, **kwargs):
         lang = Language.objects.get(iso2=language)
 
         if settings.EMAIL_DOUBLE_OPTIN:
-            uid = customer_create(request, user, phone, area_code, created_at, updated_at, lang, is_active, channel)
+            uid = customer_create(request, user, phone, area_code, None, None, lang, False, channel)
             confirmation = EmailConfirmationHMAC(user_email)
             main_url = _redirect_url(
                 "NEW_ACCOUNT_REDIRECT_URL",
@@ -275,8 +272,8 @@ def account_create(request, *args, **kwargs):
                 user,
                 phone,
                 area_code,
-                created_at,
-                updated_at,
+                None,
+                None,
                 lang,
                 is_active=settings.ACCOUNTS_CUSTOMER_IS_ACTIVE_WITHOUT_DOUBLE_OPTIN,
                 channel=channel,
