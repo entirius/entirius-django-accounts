@@ -58,6 +58,9 @@ if not JWT_SECRET:
     raise OSError("Setting JWT_SECRET is not set. Override in service settings.")
 JWT_ALGORITHM = getattr(settings, "JWT_ALGORITHM", "HS256")
 
+# Seconds one request to a social login provider (token, profile) may take.
+ACCOUNTS_SOCIAL_LOGIN_TIMEOUT = getattr(settings, "ACCOUNTS_SOCIAL_LOGIN_TIMEOUT", 10)
+
 IS_ACTIVE_REQUIRED = getattr(settings, "IS_ACTIVE_REQUIRED", True)
 IS_VERIFY_REQUIRED = getattr(settings, "IS_VERIFY_REQUIRED", False)
 

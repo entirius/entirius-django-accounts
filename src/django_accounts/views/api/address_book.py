@@ -207,8 +207,12 @@ def customer_addresses_files(request, uid=None, *args, **kwargs):
         else:
             raise ValidationError(status="error_validate_file_form", data=form.errors)
 
+    @authenticate
+    @require_authentication
     @parse_parameters(AddressesFilesParams.Schema)
     def _get(request, uid, params: AddressesFilesParams, *args, **kwargs):
+        check_customer(request, uid)
+
         try:
             address = Address.objects.get(pk=params.id)
         except ObjectDoesNotExist:

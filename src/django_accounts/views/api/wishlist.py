@@ -162,9 +162,6 @@ def wishlist_detail(request, *args, **kwargs):
         wishlist = get_wish_list(request, params, request.channel)
         if wishlist is None:
             raise BadRequest(message="Need to provide uid or authorize")
-        customer = request.user.customer if (request.user is not None and request.user.is_customer) else None
-        if wishlist.customer is not None and wishlist.customer != customer:
-            raise BadRequest(message="Authorize to view customer wishlist")
         sorting_params = []
         data = {}
 

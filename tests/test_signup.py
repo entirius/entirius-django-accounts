@@ -31,10 +31,10 @@ class _MailStub:
         pass
 
 
-def _signup(channel, email):
+def _signup(channel, email, **extra):
     # Not reverse("signup"): the name is shared with the social-login routes and resolves to customer/tokenize/.
     url = f"/{accounts_settings.PUBLIC_BASE_URL}/accounts/v1/{channel.idx}/customer/signup/"
-    body = {"email": email, "password": PASSWORD, "language": "en"}
+    body = {"email": email, "password": PASSWORD, "language": "en", **extra}
     return Client().post(url, data=json.dumps(body), content_type="application/json")
 
 
@@ -82,6 +82,32 @@ class TestSignupResponse:
         assert sent == []
         assert not User.objects.filter(email="unconfigured@example.com").exists()
         assert "NEW_ACCOUNT_REDIRECT_URL is not set" in caplog.text
+
+
+@pytest.mark.django_db
+class TestSignupAccountState:
+    """The account state comes from the server; the request body cannot set it."""
+
+    BODY = {"is_active": True, "created_at": "2001-01-01T00:00:00Z", "updated_at": "2001-01-01T00:00:00Z"}
+
+    def test_double_optin_keeps_the_account_inactive(self, channel, monkeypatch):
+        monkeypatch.setattr(accounts_settings, "EMAIL_DOUBLE_OPTIN", True)
+        monkeypatch.setattr(accounts_settings, "NEW_ACCOUNT_REDIRECT_URL", "http://shop.test/user-handler")
+        monkeypatch.setattr(customer_views, "NewAccountEmail", _MailStub)
+
+        _signup(channel, "state@example.com", **self.BODY)
+
+        customer = Customer.objects.get(user__email="state@example.com")
+        assert customer.is_active is False
+        assert customer.created_at.year > 2001
+
+    def test_without_double_optin_the_setting_decides(self, channel, monkeypatch):
+        monkeypatch.setattr(accounts_settings, "EMAIL_DOUBLE_OPTIN", False)
+        monkeypatch.setattr(accounts_settings, "ACCOUNTS_CUSTOMER_IS_ACTIVE_WITHOUT_DOUBLE_OPTIN", False)
+
+        _signup(channel, "state@example.com", **self.BODY)
+
+        assert Customer.objects.get(user__email="state@example.com").is_active is False
 
 
 def _confirm(channel, uid, key):

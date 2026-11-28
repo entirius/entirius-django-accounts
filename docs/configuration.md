@@ -224,6 +224,28 @@ GET /api/accounts/v1/customer/login/facebook/
 
 These return a redirect URL to the OAuth provider. After successful auth, the callback URL handles token creation.
 
+### 4. What the callback decides
+
+An account that already exists signs in when its Django user is active and the channel is not in its
+`blacklist_channels`. `Customer.is_active` and `is_verified` (`IS_ACTIVE_REQUIRED`, `IS_VERIFY_REQUIRED`) are checked
+by the password login and token refresh, not here: a customer the social login creates is stored inactive and
+unverified. Google must report the e-mail as verified (`verified_email`); Facebook reports no such flag, so its e-mail
+is taken as given. A new e-mail creates a user and customer as before.
+
+A refused login redirects to the front URL like a provider error, with `error` instead of `access_social`:
+
+| `error` | Cause |
+|---|---|
+| `user_not_active` | the Django user is inactive |
+| `user_not_allowed_in_channel` | the channel is in the customer's `blacklist_channels` |
+| `email_not_verified` | Google did not report the e-mail as verified |
+| `email_missing` | the provider profile has no e-mail |
+| `provider_unavailable` | a provider request failed, timed out or answered an error status or a body that is not JSON |
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `ACCOUNTS_SOCIAL_LOGIN_TIMEOUT` | `10` | Seconds one request to the provider (token, profile) may take |
+
 ## Address Settings
 
 | Setting | Default | Description |
@@ -236,8 +258,8 @@ These return a redirect URL to the OAuth provider. After successful auth, the ca
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `IS_ACTIVE_REQUIRED` | `True` | Reject token refresh for inactive accounts |
-| `IS_VERIFY_REQUIRED` | `False` | Reject token refresh for unverified emails |
+| `IS_ACTIVE_REQUIRED` | `True` | Reject password login and token refresh for inactive customers |
+| `IS_VERIFY_REQUIRED` | `False` | Reject password login and token refresh for unverified customers |
 | `ACCOUNTS_CHANNEL_BLACKLIST` | `{}` | Cross-channel access restrictions |
 
 Channel blacklist example:
@@ -307,6 +329,7 @@ Three settings raise `OSError` at import time if unset: `JWT_SECRET`, `PRIVATE_D
 | `JWT_REFRESH_LIFETIME` | `3` | Refresh token lifetime in days |
 | `JWT_SECRET` | **required** | Secret for the short-lived social login token |
 | `JWT_ALGORITHM` | `"HS256"` | JWT signing algorithm |
+| `ACCOUNTS_SOCIAL_LOGIN_TIMEOUT` | `10` | Seconds one social login provider request may take |
 | `API_PUBLIC_BASE_URL` | `"api"` | Public URL prefix |
 | `API_ADMIN_BASE_URL` | `"api-admin"` | Admin URL prefix |
 | `NEW_ACCOUNT_REDIRECT_URL` | `None` | Email confirmation redirect URL; required with `EMAIL_DOUBLE_OPTIN` (check `W002`) |

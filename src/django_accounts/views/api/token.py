@@ -25,35 +25,12 @@ from rest_framework_simplejwt.serializers import (
 )
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
-from django_accounts import settings
+from django_accounts.services.login import check_customer_login
 from django_accounts.utils.api_keys import access_installed
 from django_accounts.utils.decorators import channel_view, require_native_auth
 from django_accounts.utils.throttling import LoginIPThrottle, throttle, throttled_response
 
 logger = logging.getLogger(__name__)
-
-
-def check_if_active(customer):
-    if settings.IS_ACTIVE_REQUIRED:
-        if not customer.is_active:
-            w = "User is not active."
-            logger.debug(w)
-            raise Forbidden(message=w, status="user_not_active")
-
-
-def check_if_verified(customer):
-    if settings.IS_VERIFY_REQUIRED:
-        if not customer.is_verified:
-            w = "User is not verified."
-            logger.debug(w)
-            raise Forbidden(message=w, status="user_not_verified")
-
-
-def check_channel_acl(channel, customer):
-    if channel in customer.blacklist_channels.all():
-        w = "User is not allowed to login to this channel."
-        logger.debug(w)
-        raise Forbidden(message=w, status="user_not_allowed_in_channel")
 
 
 def _login_guard():
@@ -102,9 +79,7 @@ def token_create(request, *args, **kwargs):
     customer = getattr(serializer.user, "customer", None)
     if customer is None:  # valid login without a Customer profile (e.g. a staff-only account)
         raise Forbidden(message="Account has no customer profile.", status="user_not_customer")
-    check_channel_acl(kwargs["channel"], customer)
-    check_if_active(customer)
-    check_if_verified(customer)
+    check_customer_login(kwargs["channel"], customer)
 
     tokens = serializer.validated_data
     uid = customer.uid
@@ -130,9 +105,7 @@ def token_refresh(request, *args, **kwargs):
     tokens = serializer.validated_data
     token_access = JWTAuthentication().get_validated_token(tokens["access"])
     user = JWTAuthentication().get_user(token_access)
-    check_channel_acl(kwargs["channel"], user.customer)
-    check_if_active(user.customer)
-    check_if_verified(user.customer)
+    check_customer_login(kwargs["channel"], user.customer)
     uid = user.customer.uid
     request.customer = user.customer
     res_body = dict(customer_id=uid, **tokens)

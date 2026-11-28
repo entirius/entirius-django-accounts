@@ -4,38 +4,31 @@
 
 import base64
 import json
+import logging
 from datetime import datetime
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
 import requests
-from allauth.account.models import EmailAddress
 from allauth.socialaccount.providers.facebook.views import FacebookOAuth2Adapter
 from allauth.socialaccount.providers.google.views import GoogleOAuth2Adapter
-from django.contrib.auth import get_user_model
-from django.db import transaction
+from django.contrib import auth
 from django.shortcuts import redirect
+from django.views.decorators.csrf import csrf_exempt
 from django_utils.api.decorators import api_view, parse_parameters
 from django_utils.api.exceptions import BadRequest, Forbidden
 from django_utils.api.responses import Response
+from marshmallow_dataclass import dataclass
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from django_accounts import settings as accounts_settings
 from django_accounts.dto.social_login import SocialLoginParams
 from django_accounts.dto.social_login import (
     SocialLoginProviders as SocialLoginProvidersDTO,
 )
 from django_accounts.jwt import TokenAccessSocialLogin
-from django_accounts.models import Customer
+from django_accounts.models import Channel, Customer
 from django_accounts.models.socials import SocialLoginProviders
-from django_accounts.services.accounts_service import random_password
-
-User = get_user_model()
-import logging
-
-from django.contrib import auth
-from django.views.decorators.csrf import csrf_exempt
-from marshmallow_dataclass import dataclass
-
-from django_accounts.models import Channel
+from django_accounts.services.login import social_login_customer
 from django_accounts.utils.decorators import channel_view
 
 logger = logging.getLogger(__name__)
@@ -45,6 +38,9 @@ FACEBOOK_ADAPTER = FacebookOAuth2Adapter
 GOOGLE_ADAPTER = GoogleOAuth2Adapter
 
 ALLOWED_OAUTH_ERRORS = frozenset({"access_denied", "server_error", "temporarily_unavailable"})
+
+# A provider request that failed, timed out or answered an error or non-JSON body (JSONDecodeError is a ValueError).
+PROVIDER_ERRORS = (requests.RequestException, ValueError)
 
 
 @dataclass
@@ -206,14 +202,20 @@ def _handle_oauth_error(request, provider, error_code: str):
 
     Used when the user denies consent or the provider reports a server error.
     """
+    safe_error = error_code if error_code in ALLOWED_OAUTH_ERRORS else "provider_error"
+    return _redirect_to_front(request, provider, {"error": safe_error})
+
+
+def _redirect_to_front(request, provider, params: dict[str, str]):
+    """Redirect to the front URL (or the safe ``redirect_url`` from the state) with ``params`` in the query."""
     lang = request.GET.get("lang", "")
     state = _decode_state(request.GET.get("state"))
-    redirect_url_param = state.get("redirect_url")
+    redirect_url_param = state.get("redirect_url") if isinstance(state, dict) else None
     front_url = _get_front_url(provider.front_url, lang)
     final_redirect = _resolve_redirect_url(redirect_url_param, front_url, provider.allowed_origins)
-    safe_error = error_code if error_code in ALLOWED_OAUTH_ERRORS else "provider_error"
-    final_redirect = _append_query_params(final_redirect, {"error": safe_error})
-    logger.info("OAuth error redirect: error=%s, redirect=%s", safe_error, final_redirect)
+    final_redirect = _append_query_params(final_redirect, params)
+    if "error" in params:
+        logger.info("OAuth error redirect: error=%s, redirect=%s", params["error"], final_redirect)
     return redirect(final_redirect)
 
 
@@ -254,8 +256,8 @@ def facebook_get_access_token(request, provider: SocialLoginProvidersDTO) -> str
     token_url = (
         f"{token_url}?client_id={client_id}&redirect_uri={callback_url}&client_secret={client_secret}&code={code}"
     )
-    response = requests.get(token_url)
-    response_dict = response.json()
+    response = requests.get(token_url, timeout=accounts_settings.ACCOUNTS_SOCIAL_LOGIN_TIMEOUT)
+    response_dict = _provider_json(response)
     access_token = response_dict.get("access_token")
     if access_token is None:
         raise Forbidden
@@ -268,57 +270,55 @@ def facebook_get_client_info(access_token: str) -> dict:
     """
     graph_url = "https://graph.facebook.com/v7.0/me"
     graph_url = f"{graph_url}?fields=id,name,email&access_token={access_token}"
-    profile_response = requests.get(graph_url)
-    profile_data = profile_response.json()
-    return profile_data
+    profile_response = requests.get(graph_url, timeout=accounts_settings.ACCOUNTS_SOCIAL_LOGIN_TIMEOUT)
+    return _provider_json(profile_response)
 
 
 def facebook_login_callback(request, provider):
     """
     Handles the callback from the Facebook OAuth 2.0 authorization process.
-    Creating or updating objects User, EmailAddress, UserAccount, Customer
-    If the user is not already created generate password.
+    Facebook reports no verified-email flag: the profile e-mail is taken as given.
     """
-    access_token = facebook_get_access_token(request, provider)
-    profile_data = facebook_get_client_info(access_token)
-    user_data = auth.authenticate(request)
-    lang = request.GET.get("lang", "")
-
     try:
-        redirect_url_param = _decode_state(request.GET.get("state")).get("redirect_url")
-    except Exception:
-        redirect_url_param = None
-    if user_data is None:
-        with transaction.atomic():
-            user, is_created_user = User.objects.update_or_create(
-                email=profile_data["email"], defaults={"username": profile_data["email"]}
-            )
-            email_address, is_created_email_address = EmailAddress.objects.update_or_create(
-                user=user, email=profile_data["email"]
-            )
-            customer, is_created_customer = Customer.objects.update_or_create(user=user)
-            uid = user.customer.uid
-            if is_created_user:
-                user.set_password(random_password())
-                user.save()
+        profile_data = facebook_get_client_info(facebook_get_access_token(request, provider))
+    except PROVIDER_ERRORS as exc:
+        return _provider_unavailable(request, provider, exc)
+    return _complete_social_login(request, provider, profile_data.get("email"))
 
-            refresh = RefreshToken.for_user(user)
 
-            access_social = TokenAccessSocialLogin.helper.encode(
-                TokenAccessSocialLogin.get_data(
-                    refresh=str(refresh),
-                    access=str(refresh.access_token),
-                    issued_at=datetime.now(),
-                    customer_id=str(uid),
-                )
-            )
-            front_url = _get_front_url(provider.front_url, lang)
-            final_redirect = _resolve_redirect_url(redirect_url_param, front_url, provider.allowed_origins)
-            final_redirect = _append_query_params(final_redirect, {"access_social": access_social})
-            return redirect(final_redirect)
+def _provider_json(response: requests.Response) -> dict:
+    """The provider's JSON body; ``HTTPError`` for an error status, ``ValueError`` for a body that is not JSON."""
+    response.raise_for_status()
+    return response.json()
 
-    else:
+
+def _provider_unavailable(request, provider, exc: Exception):
+    # The exception text is not logged: the token request URL in it carries the client secret.
+    logger.warning("Social login provider %s request failed: %s", provider.provider, type(exc).__name__)
+    return _redirect_to_front(request, provider, {"error": "provider_unavailable"})
+
+
+def _complete_social_login(request, provider, email: str | None):
+    """Sign the profile's customer in: redirect with ``access_social``, or with ``error`` when refused."""
+    if auth.authenticate(request) is not None:
         raise Forbidden(message="", status="")
+    try:
+        customer = social_login_customer(email, provider.channel)
+    except Forbidden as exc:
+        return _redirect_to_front(request, provider, {"error": exc.status})
+    return _redirect_to_front(request, provider, {"access_social": _access_social_token(customer)})
+
+
+def _access_social_token(customer: Customer) -> str:
+    refresh = RefreshToken.for_user(customer.user)
+    return TokenAccessSocialLogin.helper.encode(
+        TokenAccessSocialLogin.get_data(
+            refresh=str(refresh),
+            access=str(refresh.access_token),
+            issued_at=datetime.now(),
+            customer_id=str(customer.uid),
+        )
+    )
 
 
 def google_login(request, provider: SocialLoginProvidersDTO, params: SocialLoginParams | None = None):
@@ -358,8 +358,8 @@ def google_get_access_token(request, provider: SocialLoginProvidersDTO) -> str |
     token_url = GOOGLE_ADAPTER.access_token_url
     callback_url = provider.callback_url + f"?lang={provider.channel.language.iso2}"
     token_url = f"{token_url}?client_id={client_id}&client_secret={client_secret}&redirect_uri={callback_url}&code={code}&grant_type=authorization_code"
-    response = requests.post(token_url)
-    response_dict = response.json()
+    response = requests.post(token_url, timeout=accounts_settings.ACCOUNTS_SOCIAL_LOGIN_TIMEOUT)
+    response_dict = _provider_json(response)
     access_token = response_dict.get("access_token")
     if access_token is None:
         raise Forbidden
@@ -372,58 +372,24 @@ def google_get_client_info(access_token: str) -> dict:
     """
     headers = {"Authorization": f"Bearer {access_token}"}
     profile_url = "https://www.googleapis.com/oauth2/v1/userinfo"
-    profile_response = requests.get(profile_url, headers=headers)
-    profile_data = profile_response.json()
-    return profile_data
+    profile_response = requests.get(
+        profile_url, headers=headers, timeout=accounts_settings.ACCOUNTS_SOCIAL_LOGIN_TIMEOUT
+    )
+    return _provider_json(profile_response)
 
 
 def google_login_callback(request, provider):
     """
     Handles the callback from the Google OAuth 2.0 authorization process.
-    Creating or updating objects User, EmailAddress, UserAccount, Customer
-    If the user is not already created generate password.
+    Only an e-mail Google reports as verified (``verified_email``) signs in.
     """
-    access_token = google_get_access_token(request, provider)
-    profile_data = google_get_client_info(access_token)
-    user_data = auth.authenticate(request)
-    lang = request.GET.get("lang", "")
-
     try:
-        redirect_url_param = _decode_state(request.GET.get("state")).get("redirect_url")
-    except Exception:
-        redirect_url_param = None
-
-    if user_data is None:
-        with transaction.atomic():
-            user, is_created_user = User.objects.update_or_create(
-                email=profile_data["email"], defaults={"username": profile_data["email"]}
-            )
-            email_address, is_created_email_address = EmailAddress.objects.update_or_create(
-                user=user, email=profile_data["email"]
-            )
-            customer, is_created_customer = Customer.objects.update_or_create(user=user)
-            uid = user.customer.uid
-            if is_created_user:
-                user.set_password(random_password())
-                user.save()
-
-            refresh = RefreshToken.for_user(user)
-
-            access_social = TokenAccessSocialLogin.helper.encode(
-                TokenAccessSocialLogin.get_data(
-                    refresh=str(refresh),
-                    access=str(refresh.access_token),
-                    issued_at=datetime.now(),
-                    customer_id=str(uid),
-                )
-            )
-            front_url = _get_front_url(provider.front_url, lang)
-            final_redirect = _resolve_redirect_url(redirect_url_param, front_url, provider.allowed_origins)
-            final_redirect = _append_query_params(final_redirect, {"access_social": access_social})
-            return redirect(final_redirect)
-
-    else:
-        raise Forbidden(message="", status="")
+        profile_data = google_get_client_info(google_get_access_token(request, provider))
+    except PROVIDER_ERRORS as exc:
+        return _provider_unavailable(request, provider, exc)
+    if profile_data.get("verified_email") is not True:
+        return _redirect_to_front(request, provider, {"error": "email_not_verified"})
+    return _complete_social_login(request, provider, profile_data.get("email"))
 
 
 @api_view

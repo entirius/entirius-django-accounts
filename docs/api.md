@@ -30,6 +30,7 @@ Function-based views (v1 style: marshmallow DTO validation). URL prefix configur
 ├── customer/<uid>/addresses/files/ GET, POST             -- upload / download address files
 ├── wishlist/                       GET, POST (auth/guest) -- wishlist detail + merge guest→customer
 └── wishlist/product/               POST, DELETE, PATCH   -- add/remove/update extra on products
+                                    (?uid=: a customer's wishlist only with its owner's token, a guest one by uid)
 
 {ADMIN_BASE_URL}/accounts/<version>/<channel_idx>/
 └── customer/delete                 DELETE (@admin_view)   -- admin delete customer by email
