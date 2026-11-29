@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- `fill-accounts-product-representation-from-pim` without `--pim_shop_idx`: every shop gets exactly its own PIM
+  products. Before, the product list carried over between shops, so each shop after the first also received the
+  products of the earlier ones.
 - `customer/signup/`: the account state (`is_active`, `created_at`, `updated_at`) is set by the server and no longer
   read from the request body. With `EMAIL_DOUBLE_OPTIN` a new account stays inactive until the e-mail is confirmed;
   without it `ACCOUNTS_CUSTOMER_IS_ACTIVE_WITHOUT_DOUBLE_OPTIN` decides.
