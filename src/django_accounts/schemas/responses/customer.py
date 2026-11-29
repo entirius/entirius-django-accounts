@@ -19,7 +19,7 @@ class CustomerListItem(BaseModel):
     is_active: bool = Field(description="Whether customer is active", examples=[True])
     is_verified: bool = Field(description="Whether customer is verified", examples=[True])
     group: str | None = Field(None, description="Group code", examples=["b2b"])
-    source_channel: str | None = Field(None, description="Source channel idx", examples=["default-europe"])
+    source_channel: str | None = Field(None, description="Source channel idx", examples=["example-store"])
     created_at: datetime = Field(description="Registration timestamp")
 
 
@@ -33,7 +33,7 @@ class CustomerGroupEmbed(BaseModel):
 class CustomerChannelEmbed(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    idx: str = Field(description="Channel identifier", examples=["default-europe"])
+    idx: str = Field(description="Channel identifier", examples=["example-store"])
     label: str = Field(description="Channel display name", examples=["Europe"])
 
 
