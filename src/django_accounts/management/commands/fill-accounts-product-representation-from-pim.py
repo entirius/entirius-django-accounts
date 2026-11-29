@@ -11,7 +11,9 @@ class Command(BaseCommand):
     help = "Fill Accounts ProductRepresentation data from PIM"
 
     def add_arguments(self, parser):
-        parser.add_argument("--pim_shop_idx", type=str, default=None, help="PIM shop idx (required)")
+        parser.add_argument(
+            "--pim_shop_idx", type=str, default=None, help="PIM shop idx (optional; without it every shop is processed)"
+        )
 
     def handle(self, *args, **options):
         pim_shop_idx = options["pim_shop_idx"]

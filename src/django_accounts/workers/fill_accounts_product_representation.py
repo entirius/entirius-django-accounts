@@ -25,7 +25,6 @@ def fill_accounts_product_representation_from_pim(pim_shop_idx: str):
         raise ValueError("should happen")
 
     try:
-        products = []
         for pim_shop_idx in pim_shop_idxs:
             print(f"Processing shop with idx {pim_shop_idx}")
             try:
@@ -34,6 +33,7 @@ def fill_accounts_product_representation_from_pim(pim_shop_idx: str):
                 print(f"Channel with idx {pim_shop_idx} does not exist. Skipping.")
                 continue
 
+            products = []
             pim_products: list[Product] = Product.objects.filter(shop__idx=pim_shop_idx)
             for pim_product in tqdm(pim_products):
                 product = ProductRepresentation(sku=pim_product.sku, name_t9n=pim_product.name_t9n_json)
