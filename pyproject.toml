@@ -1,6 +1,6 @@
 [project]
 name = "entirius-django-accounts"
-version = "6.1.0"
+version = "6.1.1"
 description = "Customer accounts for Entirius: registration, JWT login, address book, wishlist and social login"
 keywords = ["django", "accounts", "authentication", "jwt", "ecommerce", "entirius"]
 classifiers = [
@@ -81,7 +81,7 @@ ignore = ["E501"]
 "tests/**" = ["S101", "S105", "S106"]
 # Legacy migrated 1:1
 "src/django_accounts/models/**" = ["B026", "B904", "DJ001", "DJ008", "DJ012", "E722"]
-"src/django_accounts/views/**" = ["B008", "B904", "C408", "E402", "F841", "S105", "S110", "S113"]
+"src/django_accounts/views/**" = ["B008", "B904", "C408", "E402", "F841", "S105", "S110"]
 "src/django_accounts/utils/**" = ["B026", "B904", "C408", "E731"]
 "src/django_accounts/workers/**" = ["B904", "F401"]
 "src/django_accounts/services/accounts_service.py" = ["B905"]

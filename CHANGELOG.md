@@ -1,5 +1,34 @@
 # Changelog
 
+## 6.1.1 — 2026-11-29
+
+### Fixed
+
+- The log line of an OAuth error redirect names the error code only, not the redirect address with its query.
+- `fill-accounts-product-representation-from-pim` without `--pim_shop_idx`: every shop gets exactly its own PIM
+  products. Before, the product list carried over between shops, so each shop after the first also received the
+  products of the earlier ones. Rows written by an earlier all-shops run stay (the command never deletes), so a
+  channel that got foreign SKUs keeps them until they are removed by hand.
+- `customer/signup/`: the account state (`is_active`, `created_at`, `updated_at`) is set by the server and no longer
+  read from the request body. With `EMAIL_DOUBLE_OPTIN` a new account stays inactive until the e-mail is confirmed;
+  without it `ACCOUNTS_CUSTOMER_IS_ACTIVE_WITHOUT_DOUBLE_OPTIN` decides.
+- `GET customer/<uid>/addresses/files/` requires the owner's token, like `POST`.
+- Social login applies the account checks of the password login that fit a provider sign-in: an existing account
+  with an inactive Django user (`User.is_active`) or with the channel in its `blacklist_channels` gets no tokens; the
+  callback redirects to the front URL with `error=user_not_active` or `user_not_allowed_in_channel` instead of
+  `access_social`. `Customer.is_active` and `is_verified` are not checked here (a customer the social login creates
+  is stored inactive and unverified). New customers are created as before.
+- Google social login requires the e-mail Google reports as verified (`verified_email`); otherwise the callback
+  redirects with `error=email_not_verified`. A provider profile without an e-mail redirects with `error=email_missing`
+  (it was a server error).
+- Requests to the social login providers time out after `ACCOUNTS_SOCIAL_LOGIN_TIMEOUT` seconds (default `10`). A
+  request that fails, times out or answers an error status or a body that is not JSON redirects with
+  `error=provider_unavailable` (it was a server error).
+- Wishlist operations check the owner: `POST`, `DELETE` and `PATCH wishlist/product/?uid=` and the merge in
+  `POST wishlist/` accept a customer's wishlist only with that customer's token, as `GET wishlist/` did. A guest
+  wishlist stays usable by whoever holds its uid. Another customer's wishlist answers 400
+  `Authorize to view customer wishlist`.
+
 ## 6.1.0 — 2026-11-05
 
 ### Added

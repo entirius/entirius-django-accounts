@@ -85,7 +85,7 @@ Run this after initial PIM data is imported to sync product representations used
 
 | Argument | Required | Description |
 |----------|----------|-------------|
-| `--pim_shop_idx` | Yes | PIM shop/channel identifier to pull products from |
+| `--pim_shop_idx` | No | PIM shop/channel identifier to pull products from; without it every shop is processed |
 
 ## generate-api-admin-key
 
