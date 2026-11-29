@@ -8,6 +8,6 @@ from pydantic import BaseModel, ConfigDict, Field
 class ChannelResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    idx: str = Field(description="Channel identifier", examples=["default-europe"])
+    idx: str = Field(description="Channel identifier", examples=["example-store"])
     label: str = Field(description="Channel display name", examples=["Europe"])
     language: str | None = Field(None, description="Default language ISO2 code", examples=["en"])

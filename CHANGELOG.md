@@ -1,5 +1,11 @@
 # Changelog
 
+## 6.1.2 — 2026-11-29
+
+### Changed
+
+- The OpenAPI examples of channel identifiers read `example-store`, a neutral name.
+
 ## 6.1.1 — 2026-11-29
 
 ### Fixed
