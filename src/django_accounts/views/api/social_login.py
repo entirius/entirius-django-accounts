@@ -42,6 +42,19 @@ ALLOWED_OAUTH_ERRORS = frozenset({"access_denied", "server_error", "temporarily_
 # A provider request that failed, timed out or answered an error or non-JSON body (JSONDecodeError is a ValueError).
 PROVIDER_ERRORS = (requests.RequestException, ValueError)
 
+# Error codes of a front redirect; the log line takes its value from here, never from the caller's argument.
+_LOGGED_ERROR_CODES = {
+    code: code
+    for code in (
+        *ALLOWED_OAUTH_ERRORS,
+        "provider_error",
+        "provider_unavailable",
+        "email_missing",
+        "email_not_verified",
+        "user_not_active",
+    )
+}
+
 
 @dataclass
 class TokenParams:
@@ -208,7 +221,7 @@ def _handle_oauth_error(request, provider, error_code: str):
 
 def _redirect_with_error(request, provider, error_code: str):
     """Redirect to the front with ``error`` in the query; only the code is logged."""
-    logger.info("OAuth error redirect: error=%s", error_code)
+    logger.info("OAuth error redirect: error=%s", _LOGGED_ERROR_CODES.get(error_code, "other"))
     return _redirect_to_front(request, provider, {"error": error_code})
 
 
