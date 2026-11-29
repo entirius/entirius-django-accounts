@@ -203,7 +203,13 @@ def _handle_oauth_error(request, provider, error_code: str):
     Used when the user denies consent or the provider reports a server error.
     """
     safe_error = error_code if error_code in ALLOWED_OAUTH_ERRORS else "provider_error"
-    return _redirect_to_front(request, provider, {"error": safe_error})
+    return _redirect_with_error(request, provider, safe_error)
+
+
+def _redirect_with_error(request, provider, error_code: str):
+    """Redirect to the front with ``error`` in the query; only the code is logged."""
+    logger.info("OAuth error redirect: error=%s", error_code)
+    return _redirect_to_front(request, provider, {"error": error_code})
 
 
 def _redirect_to_front(request, provider, params: dict[str, str]):
@@ -214,8 +220,6 @@ def _redirect_to_front(request, provider, params: dict[str, str]):
     front_url = _get_front_url(provider.front_url, lang)
     final_redirect = _resolve_redirect_url(redirect_url_param, front_url, provider.allowed_origins)
     final_redirect = _append_query_params(final_redirect, params)
-    if "error" in params:
-        logger.info("OAuth error redirect: error=%s", params["error"])
     return redirect(final_redirect)
 
 
@@ -295,7 +299,7 @@ def _provider_json(response: requests.Response) -> dict:
 def _provider_unavailable(request, provider, exc: Exception):
     # The exception text is not logged: the token request URL in it carries the client secret.
     logger.warning("Social login provider %s request failed: %s", provider.provider, type(exc).__name__)
-    return _redirect_to_front(request, provider, {"error": "provider_unavailable"})
+    return _redirect_with_error(request, provider, "provider_unavailable")
 
 
 def _complete_social_login(request, provider, email: str | None):
@@ -305,7 +309,7 @@ def _complete_social_login(request, provider, email: str | None):
     try:
         customer = social_login_customer(email, provider.channel)
     except Forbidden as exc:
-        return _redirect_to_front(request, provider, {"error": exc.status})
+        return _redirect_with_error(request, provider, exc.status)
     return _redirect_to_front(request, provider, {"access_social": _access_social_token(customer)})
 
 
@@ -388,7 +392,7 @@ def google_login_callback(request, provider):
     except PROVIDER_ERRORS as exc:
         return _provider_unavailable(request, provider, exc)
     if profile_data.get("verified_email") is not True:
-        return _redirect_to_front(request, provider, {"error": "email_not_verified"})
+        return _redirect_with_error(request, provider, "email_not_verified")
     return _complete_social_login(request, provider, profile_data.get("email"))
 
 
