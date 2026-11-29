@@ -215,7 +215,7 @@ def _redirect_to_front(request, provider, params: dict[str, str]):
     final_redirect = _resolve_redirect_url(redirect_url_param, front_url, provider.allowed_origins)
     final_redirect = _append_query_params(final_redirect, params)
     if "error" in params:
-        logger.info("OAuth error redirect: error=%s, redirect=%s", params["error"], final_redirect)
+        logger.info("OAuth error redirect: error=%s, host=%s", params["error"], urlparse(final_redirect).netloc)
     return redirect(final_redirect)
 
 
