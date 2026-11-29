@@ -4,8 +4,7 @@
 
 ### Fixed
 
-- The log line of an OAuth error redirect names the error code and the target host only, not the whole redirect
-  address with its query.
+- The log line of an OAuth error redirect names the error code only, not the redirect address with its query.
 - `fill-accounts-product-representation-from-pim` without `--pim_shop_idx`: every shop gets exactly its own PIM
   products. Before, the product list carried over between shops, so each shop after the first also received the
   products of the earlier ones. Rows written by an earlier all-shops run stay (the command never deletes), so a
