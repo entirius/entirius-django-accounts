@@ -13,7 +13,7 @@ from django_utils.api.decorators import (
     require_http_method,
     save_ip_and_country,
 )
-from django_utils.api.exceptions import Forbidden
+from django_utils.api.exceptions import BadRequest, Forbidden
 from django_utils.api.responses import Response
 from rest_framework.exceptions import AuthenticationFailed, Throttled
 from rest_framework_simplejwt.authentication import JWTAuthentication
@@ -25,12 +25,23 @@ from rest_framework_simplejwt.serializers import (
 )
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
+from django_accounts.models import Customer
 from django_accounts.services.login import check_customer_login
 from django_accounts.utils.api_keys import access_installed
 from django_accounts.utils.decorators import channel_view, require_native_auth
 from django_accounts.utils.throttling import LoginIPThrottle, throttle, throttled_response
 
 logger = logging.getLogger(__name__)
+
+
+def _json_object(request) -> dict:
+    try:
+        data = json.loads(request.body)
+    except ValueError as e:
+        raise BadRequest(message="Invalid JSON") from e
+    if not isinstance(data, dict):
+        raise BadRequest(message="JSON object expected")
+    return data
 
 
 def _login_guard():
@@ -72,7 +83,7 @@ def _obtain_pair(request, data: dict) -> TokenObtainPairSerializer:
 @save_ip_and_country
 def token_create(request, *args, **kwargs):
     try:
-        serializer = _obtain_pair(request, json.loads(request.body))
+        serializer = _obtain_pair(request, _json_object(request))
     except Throttled as exc:
         return throttled_response(request, exc.wait, str(exc.detail))
 
@@ -88,26 +99,36 @@ def token_create(request, *args, **kwargs):
     return Response(res_body, status="CREATED", message="token created successfully")
 
 
+def _token_customer(access: str) -> Customer:
+    """The customer an access token belongs to; Forbidden when its user is gone, inactive or not a customer."""
+    authentication = JWTAuthentication()
+    try:
+        return authentication.get_user(authentication.get_validated_token(access)).customer
+    except (AuthenticationFailed, Customer.DoesNotExist) as e:
+        raise Forbidden(message="Token has no active customer") from e
+
+
 @api_view
 @channel_view
 @csrf_exempt
 @require_http_method("POST")
 @save_ip_and_country
 def token_refresh(request, *args, **kwargs):
-    data = json.loads(request.body)
+    data = _json_object(request)
 
     serializer_data = dict(refresh=data.get("refresh"))
     serializer = TokenRefreshSerializer(data=serializer_data)
     try:
-        serializer.is_valid(raise_exception=False)
+        is_valid = serializer.is_valid(raise_exception=False)
     except Exception as e:
         raise Forbidden(message=str(e))
+    if not is_valid:
+        raise Forbidden(message="Refresh token is missing or invalid")
     tokens = serializer.validated_data
-    token_access = JWTAuthentication().get_validated_token(tokens["access"])
-    user = JWTAuthentication().get_user(token_access)
-    check_customer_login(kwargs["channel"], user.customer)
-    uid = user.customer.uid
-    request.customer = user.customer
+    customer = _token_customer(tokens["access"])
+    check_customer_login(kwargs["channel"], customer)
+    uid = customer.uid
+    request.customer = customer
     res_body = dict(customer_id=uid, **tokens)
     return Response(res_body)
 
@@ -118,7 +139,7 @@ def token_refresh(request, *args, **kwargs):
 @require_authentication
 @require_http_method("POST")
 def token_blacklist(request, *args, **kwargs):
-    data = json.loads(request.body)
+    data = _json_object(request)
     refresh_token = data.get("refresh")
     try:
         token = RefreshToken(refresh_token)
@@ -132,7 +153,7 @@ def token_blacklist(request, *args, **kwargs):
 @csrf_exempt
 @require_http_method("POST")
 def token_validate(request, *args, **kwargs):
-    data = json.loads(request.body)
+    data = _json_object(request)
     try:
         # This rises exceptions if token is invalid
         token_obj = AccessToken(data.get("access"))

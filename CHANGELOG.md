@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `customer/tokens/refresh/`: a missing, empty or non-text `refresh`, and a token whose user has no customer, answer
+  403 (was 500). A valid token works as before.
+- Every `customer/tokens/*` endpoint: a body that is not a JSON object answers 400 (was 500).
+
 ## 6.1.2 — 2026-11-29
 
 ### Changed
